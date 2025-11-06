@@ -1,0 +1,305 @@
+import React, { useState, useEffect } from 'react';
+import { Timer, Trophy, Brain, Calculator } from 'lucide-react';
+
+const TabuadaGame = () => {
+  const [gameState, setGameState] = useState('start'); // start, playing, finished
+  const [currentPlayer, setCurrentPlayer] = useState('Ian');
+  const [currentRound, setCurrentRound] = useState(1);
+  const [timeLeft, setTimeLeft] = useState(30);
+  const [scores, setScores] = useState({ Ian: 0, Ícaro: 0 });
+  const [currentQuestion, setCurrentQuestion] = useState(null);
+  const [userAnswer, setUserAnswer] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const [questionsUsed, setQuestionsUsed] = useState({ Ian: [], Ícaro: [] });
+
+  // Sons para cada jogador
+  const playSound = (player) => {
+    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    const oscillator = audioContext.createOscillator();
+    const gainNode = audioContext.createGain();
+    
+    oscillator.connect(gainNode);
+    gainNode.connect(audioContext.destination);
+    
+    // Ian: som mais grave (440 Hz - Lá)
+    // Ícaro: som mais agudo (523 Hz - Dó)
+    oscillator.frequency.value = player === 'Ian' ? 440 : 523;
+    oscillator.type = 'sine';
+    
+    gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+    gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.5);
+    
+    oscillator.start(audioContext.currentTime);
+    oscillator.stop(audioContext.currentTime + 0.5);
+  };
+
+  const cognitiveQuestions = [
+    { q: "Qual palavra não pertence: CACHORRO, GATO, MESA, COELHO?", a: "MESA" },
+    { q: "Complete a sequência: 2, 4, 8, 16, __?", a: "32" },
+    { q: "Se você tem 3 maçãs e ganha o dobro delas, quantas tem no total?", a: "9" },
+    { q: "Qual é o próximo: A, C, E, G, __?", a: "I" },
+    { q: "Complete: SOL está para DIA como LUA está para __?", a: "NOITE" },
+    { q: "Quantos lados tem um hexágono?", a: "6" },
+    { q: "Se 5 + 5 = 10, então 50 + 50 = __?", a: "100" },
+    { q: "Palavra ao contrário: AMOR é __?", a: "ROMA" },
+    { q: "Continue: 1, 1, 2, 3, 5, 8, __?", a: "13" },
+    { q: "Qual número vem antes de 100?", a: "99" },
+    { q: "Complete: 10, 20, 30, __, 50", a: "40" },
+    { q: "Quantas vogais tem ESCOLA?", a: "3" },
+    { q: "O dobro de 15 é __?", a: "30" },
+    { q: "Quantos meses tem um ano?", a: "12" },
+    { q: "Se hoje é quinta, que dia foi anteontem?", a: "TERÇA" },
+    { q: "Metade de 20 é __?", a: "10" },
+    { q: "Quantos dedos temos nas duas mãos?", a: "10" },
+    { q: "Continue: 5, 10, 15, 20, __?", a: "25" },
+    { q: "Qual vem depois: Janeiro, Fevereiro, __?", a: "MARÇO" },
+    { q: "Quantas patas tem um cachorro?", a: "4" }
+  ];
+
+  const generateTabuadaQuestion = () => {
+    const tables = [7, 8, 9];
+    const table = tables[Math.floor(Math.random() * tables.length)];
+    const multiplier = Math.floor(Math.random() * 10) + 1;
+    return {
+      question: `${table} × ${multiplier} = ?`,
+      answer: (table * multiplier).toString(),
+      type: 'tabuada'
+    };
+  };
+
+  const generateCognitiveQuestion = (usedIndices, allUsedIndices) => {
+    let availableQuestions = cognitiveQuestions.filter((_, idx) => 
+      !usedIndices.includes(idx) && !allUsedIndices.includes(idx)
+    );
+    if (availableQuestions.length === 0) {
+      availableQuestions = cognitiveQuestions.filter((_, idx) => !allUsedIndices.includes(idx));
+    }
+    const randomIndex = Math.floor(Math.random() * availableQuestions.length);
+    const selectedQuestion = availableQuestions[randomIndex];
+    const originalIndex = cognitiveQuestions.indexOf(selectedQuestion);
+    
+    return {
+      question: selectedQuestion.q,
+      answer: selectedQuestion.a,
+      type: 'cognitivo',
+      index: originalIndex
+    };
+  };
+
+  const startGame = () => {
+    setGameState('playing');
+    setCurrentPlayer('Ian');
+    setCurrentRound(1);
+    setScores({ Ian: 0, Ícaro: 0 });
+    setQuestionsUsed({ Ian: [], Ícaro: [] });
+    playSound('Ian');
+    generateNewQuestion('Ian');
+  };
+
+  const generateNewQuestion = (player) => {
+    const isTabuada = Math.random() < 0.5;
+    let question;
+    
+    if (isTabuada) {
+      question = generateTabuadaQuestion();
+    } else {
+      const allUsedIndices = [...questionsUsed.Ian, ...questionsUsed.Ícaro];
+      question = generateCognitiveQuestion(questionsUsed[player], allUsedIndices);
+      setQuestionsUsed(prev => ({
+        ...prev,
+        [player]: [...prev[player], question.index]
+      }));
+    }
+    
+    setCurrentQuestion(question);
+    setTimeLeft(30);
+    setUserAnswer('');
+    setFeedback('');
+  };
+
+  useEffect(() => {
+    if (gameState === 'playing' && timeLeft > 0) {
+      const timer = setTimeout(() => setTimeLeft(timeLeft - 1), 1000);
+      return () => clearTimeout(timer);
+    } else if (timeLeft === 0 && gameState === 'playing') {
+      handleSubmit(true);
+    }
+  }, [timeLeft, gameState]);
+
+  const handleSubmit = (timeout = false) => {
+    if (!currentQuestion) return;
+
+    const normalizeAnswer = (str) => {
+      return str.toString().toUpperCase().trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    };
+
+    const correctAnswer = normalizeAnswer(currentQuestion.answer);
+    const givenAnswer = normalizeAnswer(userAnswer);
+    const isCorrect = correctAnswer === givenAnswer;
+
+    if (timeout) {
+      setFeedback('⏰ Tempo esgotado!');
+    } else if (isCorrect) {
+      setFeedback('✅ Correto!');
+      setScores(prev => ({
+        ...prev,
+        [currentPlayer]: prev[currentPlayer] + 1
+      }));
+    } else {
+      setFeedback(`❌ Errado! Resposta: ${currentQuestion.answer}`);
+    }
+
+    setTimeout(() => {
+      if (currentPlayer === 'Ian') {
+        setCurrentPlayer('Ícaro');
+        playSound('Ícaro');
+        generateNewQuestion('Ícaro');
+      } else {
+        if (currentRound < 10) {
+          setCurrentRound(currentRound + 1);
+          setCurrentPlayer('Ian');
+          playSound('Ian');
+          generateNewQuestion('Ian');
+        } else {
+          setGameState('finished');
+        }
+      }
+    }, 2000);
+  };
+
+  if (gameState === 'start') {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-purple-600 via-blue-600 to-cyan-600 flex items-center justify-center p-4">
+        <div className="bg-white rounded-3xl shadow-2xl p-8 max-w-md w-full text-center">
+          <Trophy className="w-20 h-20 mx-auto text-yellow-500 mb-4" />
+          <h1 className="text-4xl font-bold text-gray-800 mb-4">
+            Desafio Tabuada & Cognição
+          </h1>
+          <div className="space-y-3 mb-6">
+            <p className="text-xl text-blue-600 font-semibold">Ian vs Ícaro</p>
+            <div className="bg-gray-100 rounded-lg p-4 text-left">
+              <p className="text-sm text-gray-700 mb-2">📋 Regras:</p>
+              <ul className="text-sm text-gray-600 space-y-1">
+                <li>• 10 rodadas (cada jogador responde 10 vezes)</li>
+                <li>• Tabuada do 7, 8 e 9</li>
+                <li>• Desafios cognitivos</li>
+                <li>• 30 segundos por resposta</li>
+                <li>• 1 ponto por acerto</li>
+              </ul>
+            </div>
+          </div>
+          <button
+            onClick={startGame}
+            className="bg-gradient-to-r from-green-500 to-emerald-600 text-white px-8 py-4 rounded-xl font-bold text-lg hover:from-green-600 hover:to-emerald-700 transition-all transform hover:scale-105 shadow-lg"
+          >
+            Começar Jogo! 🚀
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (gameState === 'finished') {
+    const winner = scores.Ian > scores.Ícaro ? 'Ian' : scores.Ícaro > scores.Ian ? 'Ícaro' : 'Empate';
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-purple-600 via-blue-600 to-cyan-600 flex items-center justify-center p-4">
+        <div className="bg-white rounded-3xl shadow-2xl p-8 max-w-md w-full text-center">
+          <Trophy className="w-24 h-24 mx-auto text-yellow-500 mb-4 animate-bounce" />
+          <h1 className="text-4xl font-bold text-gray-800 mb-6">
+            {winner === 'Empate' ? '🤝 Empate!' : `🎉 ${winner} Venceu!`}
+          </h1>
+          <div className="space-y-4 mb-6">
+            <div className="bg-blue-100 rounded-lg p-4">
+              <p className="text-2xl font-bold text-blue-600">Ian: {scores.Ian} pontos</p>
+            </div>
+            <div className="bg-purple-100 rounded-lg p-4">
+              <p className="text-2xl font-bold text-purple-600">Ícaro: {scores.Ícaro} pontos</p>
+            </div>
+          </div>
+          <button
+            onClick={startGame}
+            className="bg-gradient-to-r from-green-500 to-emerald-600 text-white px-8 py-4 rounded-xl font-bold text-lg hover:from-green-600 hover:to-emerald-700 transition-all transform hover:scale-105 shadow-lg"
+          >
+            Jogar Novamente 🔄
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-purple-600 via-blue-600 to-cyan-600 flex items-center justify-center p-4">
+      <div className="bg-white rounded-3xl shadow-2xl p-8 max-w-2xl w-full">
+        <div className="flex justify-between items-center mb-6">
+          <div className="bg-blue-100 rounded-lg px-4 py-2">
+            <p className="text-sm text-gray-600">Rodada</p>
+            <p className="text-2xl font-bold text-blue-600">{currentRound}/10</p>
+          </div>
+          <div className={`bg-gradient-to-r ${timeLeft <= 10 ? 'from-red-500 to-orange-500 animate-pulse' : 'from-green-500 to-emerald-600'} rounded-full px-6 py-3 flex items-center gap-2`}>
+            <Timer className="w-6 h-6 text-white" />
+            <span className="text-2xl font-bold text-white">{timeLeft}s</span>
+          </div>
+        </div>
+
+        <div className="bg-gradient-to-r from-yellow-400 to-orange-500 rounded-2xl p-6 mb-6 text-center">
+          <h2 className="text-3xl font-bold text-white mb-2">
+            Vez de: {currentPlayer}
+          </h2>
+        </div>
+
+        <div className="bg-gray-50 rounded-2xl p-6 mb-6">
+          <div className="flex items-center gap-2 mb-4">
+            {currentQuestion?.type === 'tabuada' ? (
+              <Calculator className="w-6 h-6 text-blue-600" />
+            ) : (
+              <Brain className="w-6 h-6 text-purple-600" />
+            )}
+            <span className="font-semibold text-gray-700">
+              {currentQuestion?.type === 'tabuada' ? 'Tabuada' : 'Desafio Cognitivo'}
+            </span>
+          </div>
+          <p className="text-2xl font-bold text-gray-800 mb-4">
+            {currentQuestion?.question}
+          </p>
+          <input
+            type="text"
+            value={userAnswer}
+            onChange={(e) => setUserAnswer(e.target.value)}
+            onKeyPress={(e) => e.key === 'Enter' && handleSubmit()}
+            className="w-full px-4 py-3 border-2 border-gray-300 rounded-xl text-xl focus:outline-none focus:border-blue-500"
+            placeholder="Digite sua resposta..."
+            disabled={feedback !== ''}
+            autoFocus
+          />
+        </div>
+
+        {feedback && (
+          <div className={`${feedback.includes('Correto') ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'} rounded-xl p-4 mb-6 text-center font-bold text-lg`}>
+            {feedback}
+          </div>
+        )}
+
+        <button
+          onClick={() => handleSubmit()}
+          disabled={feedback !== '' || !userAnswer}
+          className="w-full bg-gradient-to-r from-blue-500 to-purple-600 text-white px-6 py-4 rounded-xl font-bold text-xl hover:from-blue-600 hover:to-purple-700 transition-all transform hover:scale-105 shadow-lg disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
+        >
+          Confirmar Resposta ✓
+        </button>
+
+        <div className="mt-6 flex justify-around">
+          <div className="text-center">
+            <p className="text-sm text-gray-600">Ian</p>
+            <p className="text-3xl font-bold text-blue-600">{scores.Ian}</p>
+          </div>
+          <div className="text-center">
+            <p className="text-sm text-gray-600">Ícaro</p>
+            <p className="text-3xl font-bold text-purple-600">{scores.Ícaro}</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default TabuadaGame;
